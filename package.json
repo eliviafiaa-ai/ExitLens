@@ -1,0 +1,20 @@
+{
+  "name": "exitlens",
+  "version": "1.0.0",
+  "description": "ExitLens \u2014 Hyperliquid exit-risk auditor (Elysium EL1Read + CoinGecko)",
+  "main": "index.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "compile": "node scripts/compile.js",
+    "test": "node --test",
+    "build:pages": "node scripts/build-pages.js"
+  },
+  "keywords": [],
+  "author": "Surya Zieska",
+  "license": "MIT",
+  "dependencies": {
+    "solc": "^0.8.28"
+  }
+}

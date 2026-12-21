@@ -1,0 +1,35 @@
+{
+  "MockEL1Read": {
+    "address": "0xF9ad4B80049c3b51bFC8012488D9C3F68D1071c0",
+    "tx": "519f9c5a524809181b9e675a7a653ddce577d04838a5f11e535e17bd33b1da20"
+  },
+  "ExitLens": {
+    "address": "0xAD0c27Fc8c317C0838a121858d73fFe38c75fd08",
+    "tx": "0dfa7471311917be8bf63d4a6bb7c0194584dc0ff3a6d097694806fa5922d540"
+  },
+  "audit": {
+    "tx": "ae792622ddd3146d1e24c09dc304e4a3dc38e4f020cffda0cf01e10dd0ff50d1",
+    "market": 0,
+    "vol24hBps": 126,
+    "extLiquidityScore": 90,
+    "maintMarginBps": 125,
+    "coingecko": {
+      "usd": 45828,
+      "usd_24h_vol": 19039486726.67365,
+      "usd_24h_change": -1.2637510751212497
+    }
+  },
+  "chain": "BSC testnet",
+  "chainId": 97,
+  "rpc": "https://bsc-testnet.publicnode.com",
+  "deployer": "0xF1FF11eEc67a73a473bE026f2e655BdA104a8794",
+  "note": "Elysium testnet 99801 RPC live but faucet gated (official 429 bot wall, QuickNode needs mainnet balance, zalalena captcha); deployed BSC testnet fallback with MockEL1Read. EL1Read official not public yet.",
+  "auditThin": {
+    "tx": "18afa7642d10f61c5f3d3decfb1ea25d29a8dc5b4a5d93fd0e44b23b80f8230f",
+    "market": 1,
+    "vol24hBps": 1800,
+    "extLiquidityScore": 20,
+    "maintMarginBps": 1000,
+    "note": "simulated thin-market CoinGecko inputs"
+  }
+}

@@ -1,0 +1,138 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ExitLens — Can you actually exit?</title>
+<style>body{font-family:system-ui;background:#0b0f14;color:#e6edf3;margin:0;padding:24px;max-width:680px;margin:auto}
+input,button,select{font-size:16px;padding:10px;border-radius:8px;border:1px solid #30363d;background:#161b22;color:#e6edf3;width:100%;margin:6px 0;box-sizing:border-box}
+button{background:#1f6feb;border:0;cursor:pointer}button.secondary{background:#21262d;border:1px solid #30363d}
+.card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:20px;margin-top:16px}
+.grade{font-size:72px;font-weight:800;line-height:1}.A{color:#3fb950}.B{color:#a3d97e}.C{color:#d29922}.D{color:#f0883e}.E{color:#f85149}
+.row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #21262d}
+.bar{height:8px;background:#21262d;border-radius:4px;overflow:hidden;margin:8px 0}
+.bar i{display:block;height:100%}.warn{background:#3d2e04;border:1px solid #d29922;border-radius:8px;padding:10px;margin-top:12px}
+.note{background:#0d2137;border:1px solid #1f6feb;border-radius:8px;padding:10px;margin-top:12px}
+small{color:#8b949e}h3{margin:16px 0 4px;font-size:14px;color:#8b949e;text-transform:uppercase;letter-spacing:.05em}
+a{color:#58a6ff}code{word-break:break-all}</style></head>
+<body><h1>🔍 ExitLens</h1><p>Can you actually exit your Hyperliquid position?<br>
+<small>Read-only exit-risk audit. Live CoinGecko volatility/liquidity drives the stress
+scenario; scoring runs in the deployed ExitLens contract (BSC testnet prototype,
+MockEL1Read until the official Elysium EL1Read precompile is public).
+Educational only — not financial advice. The grade reflects exit risk; it is never inflated.</small></p>
+<input id="addr" value="0xF1FF11eEc67a73a473bE026f2e655BdA104a8794" placeholder="Paste Hyperliquid address 0x…" autocomplete="off">
+<select id="market">
+<option value="0">Market 0 — BTC perp, deep book (mock position/book)</option>
+<option value="1">Market 1 — thin alt perp, shallow book (mock position/book)</option>
+</select>
+<select id="cgmode">
+<option value="live">CoinGecko: live BTC price / 24h change / volume</option>
+<option value="stress">CoinGecko: simulated thin-market stress (vol 18%, liquidity 18/100)</option>
+</select>
+<button id="run">Audit exit risk (live contract simulation)</button>
+<button id="record" class="secondary">Record snapshot on-chain (BSC testnet wallet, optional)</button>
+<div id="out"></div>
+<div id="chain" class="card"><h3>On-chain snapshots (live read)</h3><div id="snaps">Loading…</div>
+<p><small>Contract <a target="_blank" rel="noopener" href="https://testnet.bscscan.com/address/0xAD0c27Fc8c317C0838a121858d73fFe38c75fd08"><code>0xAD0c27Fc8c317C0838a121858d73fFe38c75fd08</code></a> · BSC testnet (chain 97) · MockEL1Read <code>0xF9ad4B80049c3b51bFC8012488D9C3F68D1071c0</code></small></p></div>
+<script src="../src/riskEngine.js"></script>
+<script>
+const RPC='https://bsc-testnet.publicnode.com';
+const CONTRACT='0xAD0c27Fc8c317C0838a121858d73fFe38c75fd08';
+const SEL={audit:'47f74ba9',snapshotCount:'098ab6a1',snapshots:'d6565a2d'};
+const MARKETS={0:{maint:125,scenario:'whale'},1:{maint:1000,scenario:'thin'}};
+const GRADES=['A','B','C','D','E'];
+const usd=n=>'$'+Math.round(Number(n)).toLocaleString('en-US');
+const pct=b=>(Number(b)/100).toFixed(1)+'%';
+const pad=h=>h.padStart(64,'0');
+const word=(hex,i)=>BigInt('0x'+hex.slice(2+i*64,2+(i+1)*64));
+const signed=(hex,i)=>{const v=word(hex,i);return v>=(1n<<255n)?v-(1n<<256n):v;};
+async function rpc(method,params){
+  const r=await fetch(RPC,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
+  const j=await r.json(); if(j.error) throw new Error(j.error.message||'RPC error'); return j.result;
+}
+const ethCall=data=>rpc('eth_call',[{to:CONTRACT,data},'latest']);
+// CoinGecko free public endpoint (no key in prototype; Analyst key in build window).
+// Decision it drives: |24h change| -> vol24hBps (stress + score penalty);
+// 24h volume -> extLiquidityScore log scale ($10M/day=0, ~$20B/day=100).
+async function coingecko(){
+  if(document.getElementById('cgmode').value==='stress')
+    return {vol24hBps:1800,extLiquidityScore:18,label:'simulated thin-market stress',price:null,change:null,volume:null};
+  const r=await fetch('https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd&include_24hr_vol=true&include_24hr_change=true');
+  if(!r.ok) throw new Error('CoinGecko HTTP '+r.status);
+  const b=(await r.json()).bitcoin;
+  return {vol24hBps:Math.round(Math.abs(b.usd_24h_change)*100),
+    extLiquidityScore:Math.max(0,Math.min(100,Math.round((Math.log10(b.usd_24h_vol)-7)/3.3*100))),
+    label:'live CoinGecko BTC',price:b.usd,change:b.usd_24h_change,volume:b.usd_24h_vol};
+}
+function auditCalldata(addr,market,cg){
+  return '0x'+SEL.audit+pad(addr.slice(2).toLowerCase())+pad(BigInt(market).toString(16))+
+    pad(BigInt(cg.vol24hBps).toString(16))+pad(BigInt(cg.extLiquidityScore).toString(16))+
+    pad(BigInt(MARKETS[market].maint).toString(16));
+}
+async function auditLive(addr,market,cg){
+  const hex=await ethCall(auditCalldata(addr,market,cg));
+  return {id:word(hex,0),score:Number(word(hex,1)),grade:GRADES[Number(word(hex,2))],
+    exitCostUsd:Number(word(hex,3))/1e8,exitCostEquityBps:Number(word(hex,4)),
+    liqDistanceBps:Number(word(hex,5)),stressLossUsd:Number(word(hex,6))/1e8,
+    stressEquityBps:Number(word(hex,7)),maxReduceBps:Number(word(hex,8)),underwater:word(hex,9)!==0n,
+    breakdown:{slipPen:Number(word(hex,10)),depthPen:Number(word(hex,11)),liqPen:Number(word(hex,12)),
+      volPen:Number(word(hex,13)),extAdj:Number(signed(hex,14))}};
+}
+function render(r,cg,source,scenarioLabel){
+  const b=r.breakdown,warns=[];
+  if(r.underwater)warns.push('Equity is at/below maintenance margin — liquidation risk now.');
+  if(r.stressEquityBps>=10000)warns.push('Stress move wipes out equity.');
+  else if(r.stressEquityBps>5000)warns.push('Stress move costs over half of equity.');
+  if(r.maxReduceBps<1000)warns.push('Less than 10% can be closed within 30bps slippage.');
+  const pen=(label,v)=>`<div class="row"><span>${label}</span><b>${v>0?'−':''}${v}</b></div>`;
+  document.getElementById('out').innerHTML=`<div class="card"><div class="grade ${r.grade}">${r.grade}</div>
+  <div class="bar"><i class="${r.grade}" style="width:${r.score}%;background:currentColor"></i></div>
+  <div class="row"><span>Exitability score</span><b>${r.score}/100</b></div>
+  <div class="row"><span>Full-exit cost (slippage+fee)</span><b>${usd(r.exitCostUsd)} (${pct(r.exitCostEquityBps)} of equity)</b></div>
+  <div class="row"><span>Safe reduce (≤30bps slippage)</span><b>${pct(r.maxReduceBps)}</b></div>
+  <div class="row"><span>Liquidation distance</span><b>${pct(r.liqDistanceBps)}</b></div>
+  <div class="row"><span>Stress loss (CoinGecko vol)</span><b>${usd(r.stressLossUsd)} (${pct(r.stressEquityBps)} of equity)</b></div>
+  <h3>Why this grade</h3>${pen('Slippage penalty',b.slipPen)}${pen('Order-book depth penalty',b.depthPen)}
+  ${pen('Liquidation-distance penalty',b.liqPen)}${pen('Volatility penalty (CoinGecko)',b.volPen)}
+  <div class="row"><span>External liquidity (CoinGecko)</span><b>${b.extAdj>=0?'+':''}${b.extAdj}</b></div>
+  ${warns.map(w=>`<div class="warn">⚠ ${w}</div>`).join('')}
+  <div class="note"><small>Source: ${source}. ${scenarioLabel}. CoinGecko inputs: ${cg.label}, vol24hBps=${cg.vol24hBps}, extLiquidityScore=${cg.extLiquidityScore}${cg.price?`, BTC ${usd(cg.price)}, 24h ${cg.change.toFixed(2)}%, volume ${usd(cg.volume)}`:''}. Position/book are MockEL1Read until official EL1Read ships; scoring + snapshot logic are the deployed contract's.</small></div></div>`;
+}
+async function run(){
+  const out=document.getElementById('out'),addr=document.getElementById('addr').value.trim(),market=document.getElementById('market').value;
+  if(!/^0x[0-9a-fA-F]{40}$/.test(addr)){out.innerHTML='<div class="card">Invalid address — expected 0x + 40 hex chars.</div>';return;}
+  out.innerHTML='<div class="card">Fetching CoinGecko + simulating audit on BSC testnet…</div>';
+  let cg; try{cg=await coingecko();}catch(e){cg={vol24hBps:210,extLiquidityScore:92,label:'CoinGecko unreachable, sample inputs',price:null,change:null,volume:null};}
+  try{render(await auditLive(addr,market,cg),cg,'live eth_call simulation of ExitLens.audit() on BSC testnet (no snapshot written)','Market '+market+' mock position/book');}
+  catch(e){const s={...SCENARIOS[MARKETS[market].scenario],vol24hBps:cg.vol24hBps,extLiquidityScore:cg.extLiquidityScore};
+    render(evaluate(s),cg,'local JS mirror fallback (RPC failed: '+e.message+')',s.label);}
+}
+async function loadSnapshots(){
+  const el=document.getElementById('snaps');
+  try{
+    const count=Number(word(await ethCall('0x'+SEL.snapshotCount),0));
+    let html=`<div class="row"><span>snapshotCount()</span><b>${count}</b></div>`;
+    for(let i=count-1;i>=Math.max(0,count-5);i--){
+      const hex=await ethCall('0x'+SEL.snapshots+pad(BigInt(i).toString(16)));
+      const user='0x'+hex.slice(2+24,2+64),g=GRADES[Number(word(hex,2))];
+      html+=`<div class="row"><span>#${i} ${user.slice(0,8)}… market ${word(hex,1)}</span><b class="${g}">grade ${g} · score ${word(hex,3)} · exit ${usd(Number(word(hex,4))/1e8)}</b></div>`;
+    }
+    el.innerHTML=html;
+  }catch(e){el.textContent='Could not read snapshots: '+e.message;}
+}
+async function record(){
+  const out=document.getElementById('out');
+  if(!window.ethereum){out.innerHTML='<div class="card">No injected wallet found. The audit above needs no wallet; recording a snapshot is optional and testnet-only.</div>';return;}
+  const addr=document.getElementById('addr').value.trim(),market=document.getElementById('market').value;
+  if(!/^0x[0-9a-fA-F]{40}$/.test(addr)){out.innerHTML='<div class="card">Invalid address.</div>';return;}
+  try{
+    const cg=await coingecko();
+    const [from]=await window.ethereum.request({method:'eth_requestAccounts'});
+    try{await window.ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x61'}]});}
+    catch(e){await window.ethereum.request({method:'wallet_addEthereumChain',params:[{chainId:'0x61',chainName:'BSC Testnet',nativeCurrency:{name:'tBNB',symbol:'tBNB',decimals:18},rpcUrls:[RPC],blockExplorerUrls:['https://testnet.bscscan.com']}]});}
+    const tx=await window.ethereum.request({method:'eth_sendTransaction',params:[{from,to:CONTRACT,data:auditCalldata(addr,market,cg)}]});
+    out.innerHTML=`<div class="card">Snapshot tx sent: <a target="_blank" rel="noopener" href="https://testnet.bscscan.com/tx/${tx}"><code>${tx}</code></a></div>`;
+    setTimeout(loadSnapshots,8000);
+  }catch(e){out.innerHTML='<div class="card">Record failed: '+e.message+'</div>';}
+}
+document.getElementById('run').onclick=run;
+document.getElementById('record').onclick=record;
+run();loadSnapshots();
+</script></body></html>
